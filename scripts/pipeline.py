@@ -75,8 +75,10 @@ def download_planet(planet_dir, urls):
             with open(done, "w") as f:
                 f.write(md5)
             return path, True
-        except Exception as e:  # 次のミラーで試す
+        except Exception as e:  # 次のミラーで試す（途中のファイルは別の週のものかもしれないので捨てる）
             last_error = e
+            if os.path.exists(path + ".part"):
+                os.remove(path + ".part")
             log(f"download failed: {url}: {e}")
     raise RuntimeError(f"planet download failed: {last_error}")
 
