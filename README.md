@@ -22,19 +22,30 @@ converter/build/install/converter/bin/converter route japan.crr 35.76138 139.902
 
 ## Publishing
 
-[`monthly.yml`](.github/workflows/monthly.yml) runs on the 3rd of every month (and by hand). It converts each
-country from Geofabrik (US: each state; mainland China, South Korea and Antarctica are skipped), one job per
-region, continent by continent, at most 4 downloads at a time. The files go to Cloudflare R2:
+Once a month, a Linux machine runs the [Docker image](Dockerfile) from a systemd timer
+([`deploy/`](deploy)). The image ([`scripts/pipeline.py`](scripts/pipeline.py)):
+
+1. downloads the OSM planet from a mirror (skipped when unchanged; checked against its md5),
+2. keeps only the major roads,
+3. cuts it into regions using the region boundaries from [Geofabrik's index](https://download.geofabrik.de/index-v1.json):
+   one region per country, one per state in the US; mainland China, South Korea and Antarctica are skipped,
+4. converts each region and uploads it to Cloudflare R2, then updates `manifest.json`.
 
 ```
 manifest.json                 # list of regions: id, name, file, bytes, sha256, osmTimestamp, bbox
 v2026-12-03/japan.crr.gz      # one folder per run; files never change once uploaded
 ```
 
-If a region fails, `manifest.json` keeps pointing at its previous file. Until the R2 settings exist (or with
-`dry_run`), the workflow builds everything but uploads nothing; the manifest is kept as a run artifact.
+If a region fails, `manifest.json` keeps pointing at its previous file. Without the R2 settings (or with `--dry-run`)
+nothing is uploaded; the files and the manifest stay in the work folder (`runs/<version>/`).
 
-Settings: repository variable `R2_BUCKET`, secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+```bash
+docker build -t carreplotter-roads .
+docker run --rm -v /path/to/work:/work --env-file r2.env carreplotter-roads [--dry-run] [--only japan,switzerland]
+```
+
+`r2.env` holds `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET`. The work folder needs
+about 150 GB.
 
 ## License
 

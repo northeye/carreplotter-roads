@@ -8,11 +8,12 @@ import java.io.File
  * （1 回目で交差点を決め、2 回目で辺を作る）。点の座標をメモリに持たないので、大きな地域でも収まる。
  */
 class Converter(private val osmium: String = "osmium", private val log: (String) -> Unit = ::println) {
-    fun convert(input: File, region: String, output: File, workDir: File): Stats {
+    /** [timestamp] を渡さなければ入力のヘッダーから読む（osmium extract で切り出したものには残らない）。 */
+    fun convert(input: File, region: String, output: File, workDir: File, timestamp: Long? = null): Stats {
         workDir.mkdirs()
         val filtered = File(workDir, "$region-roads.osm.pbf")
         run(osmium, "tags-filter", "-O", input.path, "w/highway=" + Format.HIGHWAYS.joinToString(","), "-o", filtered.path)
-        val timestamp = osmTimestamp(input)
+        val time = timestamp ?: osmTimestamp(input)
 
         // 1 回目：点を使う道の数（道の端は交差点にするため 2 を足す）
         val uses = LongIntMap()
@@ -30,7 +31,7 @@ class Converter(private val osmium: String = "osmium", private val log: (String)
         // 2 回目：交差点で区切って辺にする
         val junctions = LongIntMap()
         fun junction(node: Long): Int = junctions[node] ?: junctions.size.also { junctions[node] = it }
-        val builder = RoadFileBuilder(region, timestamp)
+        val builder = RoadFileBuilder(region, time)
         readWays(filtered) { way ->
             val flags = wayFlags(way.tags) ?: return@readWays
             if (way.nodes.size < 2) return@readWays

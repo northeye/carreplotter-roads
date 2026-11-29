@@ -1,0 +1,10 @@
+[Unit]
+Description=Monthly CarReplotter road data
+
+[Timer]
+OnCalendar=*-*-03 12:00 Asia/Tokyo
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

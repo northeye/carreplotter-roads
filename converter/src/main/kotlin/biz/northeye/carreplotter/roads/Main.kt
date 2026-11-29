@@ -7,17 +7,20 @@ import kotlin.system.measureTimeMillis
 
 /**
  * 使い方：
- * - convert <入力 .osm.pbf> <地域の名前> <出力 .crr> [作業フォルダー]：.crr と .crr.gz を作る
+ * - convert <入力 .osm.pbf> <地域の名前> <出力 .crr> [作業フォルダー] [--timestamp=<ISO 8601>]：.crr と .crr.gz を作る
  * - route <.crr> <緯度> <経度> <緯度> <経度>：2 点の間の道順の長さ（試し）
  * - meta <.crr>：配布の一覧（manifest.json）に載せる中身を JSON で出す
  */
 fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "convert" -> {
-            if (args.size < 4) usage()
-            val output = File(args[3])
-            val work = File(args.getOrElse(4) { "work" })
-            val ms = measureTimeMillis { Converter().convert(File(args[1]), args[2], output, work) }
+            val timestamp = args.firstOrNull { it.startsWith("--timestamp=") }
+                ?.let { java.time.Instant.parse(it.substringAfter("=")).toEpochMilli() }
+            val rest = args.filterNot { it.startsWith("--") }
+            if (rest.size < 4) usage()
+            val output = File(rest[3])
+            val work = File(rest.getOrElse(4) { "work" })
+            val ms = measureTimeMillis { Converter().convert(File(rest[1]), rest[2], output, work, timestamp) }
             val gz = File(output.path + ".gz")
             GZIPOutputStream(gz.outputStream().buffered()).use { out -> output.inputStream().use { it.copyTo(out) } }
             println("time=${ms / 1000}s crr=${output.length() / 1_000_000.0}MB gz=${gz.length() / 1_000_000.0}MB")
@@ -51,6 +54,6 @@ internal fun metaJson(reader: RoadFileReader): String {
 }
 
 private fun usage(): Nothing {
-    System.err.println("usage: convert <input.osm.pbf> <region> <output.crr> [workdir] | route <file.crr> <lat> <lon> <lat> <lon> | meta <file.crr>")
+    System.err.println("usage: convert <input.osm.pbf> <region> <output.crr> [workdir] [--timestamp=ISO] | route <file.crr> <lat> <lon> <lat> <lon> | meta <file.crr>")
     exitProcess(2)
 }

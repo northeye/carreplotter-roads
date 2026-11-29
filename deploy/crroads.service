@@ -1,0 +1,9 @@
+[Unit]
+Description=Build CarReplotter road data and publish it to R2
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/carreplotter-roads/deploy/run.sh
+TimeoutStartSec=12h
