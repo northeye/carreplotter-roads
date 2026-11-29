@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """全世界のデータ（planet）から地域ごとの .crr.gz を作り、Cloudflare R2 に置く（Docker の中で動かす）。
 
-1. planet を落とす（いくつかのミラーから同時に。前回と同じなら落とさない。md5 を照合する）
+1. planet を最新にする。手元にあれば、前回からの差分（1 日ごとの差分。1 か月で 10 GB ほど）だけを落として当てる。
+   なければ（または差分を当てられなければ）まるごと落とす（いくつかのミラーから同時に。md5 を照合する）
 2. 道路だけ抜き出す（motorway〜tertiary とその連絡路。数 GB になる）
 3. Geofabrik の地域の境界で切り出す（境界は index-v1.json に入っている）
 4. 地域ごとに変換し、R2 の <version>/<id>.crr.gz に置く
@@ -34,6 +35,11 @@ PLANET_URLS = [
     "https://ftpmirror.your.org/pub/openstreetmap/pbf/planet-latest.osm.pbf",
     "https://ftp5.gwdg.de/pub/misc/openstreetmap/planet.openstreetmap.org/pbf/planet-latest.osm.pbf",
     "https://ftp.fau.de/osm-planet/pbf/planet-latest.osm.pbf",
+]
+# 1 日ごとの差分（ミラー。番号はどこも同じ）
+REPLICATION_URLS = [
+    "https://ftpmirror.your.org/pub/openstreetmap/replication/day/",
+    "https://ftp5.gwdg.de/pub/misc/openstreetmap/planet.openstreetmap.org/replication/day/",
 ]
 INDEX_URL = "https://download.geofabrik.de/index-v1.json"
 EXTRACT_BATCH = 20
@@ -91,6 +97,20 @@ def download_planet(planet_dir, urls):
     with open(done, "w") as f:
         f.write(md5)
     return path, True
+
+
+def update_planet(path, servers):
+    """手元の planet に差分を当てて最新にする。できたら True（失敗しても planet は元のまま）。"""
+    for server in servers:
+        for _ in range(5):
+            # 差分はメモリに読む。1 か月分（10 GB ほど）を一度に当てられるように上限を上げる
+            result = subprocess.run(["pyosmium-up-to-date", "-v", "--server", server, "-s", "16000", path])
+            if result.returncode == 0:
+                return True
+            if result.returncode != 1:  # 1 は「途中まで当てた。まだある」
+                break
+        log(f"update failed with {server}")
+    return False
 
 
 def osm_timestamp(path):
@@ -191,7 +211,23 @@ def main():
     geometries = {f["properties"]["id"].replace("/", "-"): f["geometry"] for f in index["features"]}
     log(f"regions={len(selected)}")
 
-    planet, fresh = download_planet(os.path.join(work, "planet"), urls)
+    planet_dir = os.path.join(work, "planet")
+    planet = os.path.join(planet_dir, "planet.osm.pbf")
+    # 国のデータで試すとき（PLANET_URLS を指定）は、planet の差分を当てない
+    can_update = not os.environ.get("PLANET_URLS")
+    if can_update and os.path.exists(planet) and not os.path.exists(planet + ".part"):
+        before = osm_timestamp(planet)
+        log(f"updating planet from {before}")
+        if update_planet(planet, REPLICATION_URLS):
+            if os.path.exists(planet + ".md5"):
+                os.remove(planet + ".md5")  # 差分を当てたのでミラーの md5 とはもう合わない
+            fresh = osm_timestamp(planet) != before
+        else:
+            log("could not update; downloading the whole planet")
+            os.remove(planet)
+            planet, fresh = download_planet(planet_dir, urls)
+    else:
+        planet, fresh = download_planet(planet_dir, urls)
     timestamp = osm_timestamp(planet)
     roads = os.path.join(work, "planet", "roads.osm.pbf")
     if fresh or not os.path.exists(roads):
