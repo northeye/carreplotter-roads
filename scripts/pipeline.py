@@ -43,6 +43,7 @@ REPLICATION_URLS = [
     "https://ftp5.gwdg.de/pub/misc/openstreetmap/planet.openstreetmap.org/replication/day/",
 ]
 INDEX_URL = "https://download.geofabrik.de/index-v1.json"
+ROADS_RECIPE = "filter+renumber-1"  # 道路のファイルの作り方を変えたら上げる（作り直させる）
 EXTRACT_JOBS = 6  # 同時に動かす osmium extract の数
 EXTRACT_BATCH = 20  # 1 本の osmium extract に渡す地域の数
 
@@ -240,13 +241,18 @@ def main():
         planet, fresh = download_planet(planet_dir, urls)
     timestamp = osm_timestamp(planet)
     roads = os.path.join(work, "planet", "roads.osm.pbf")
-    if fresh or not os.path.exists(roads):
+    # 道路のファイルを、どの planet からどの手順で作ったかの印。合わなければ作り直す
+    source = f"{timestamp} {ROADS_RECIPE}"
+    marker = roads + ".source"
+    if fresh or not os.path.exists(roads) or not os.path.exists(marker) or open(marker).read() != source:
         log("filtering roads")
         filtered = os.path.join(work, "planet", "roads-filtered.osm.pbf")
         run("osmium", "tags-filter", "--overwrite", planet, HIGHWAYS, "-o", filtered)
         log("renumbering")
         run("osmium", "renumber", "--overwrite", filtered, "-o", roads)
         os.remove(filtered)
+        with open(marker, "w") as f:
+            f.write(source)
     log(f"planet timestamp={timestamp} roads={os.path.getsize(roads) // 1_000_000}MB")
 
     run_dir = os.path.join(work, "runs", version)
