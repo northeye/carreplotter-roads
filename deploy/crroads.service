@@ -7,3 +7,5 @@ After=network-online.target
 Type=oneshot
 ExecStart=%h/carreplotter-roads/deploy/run.sh
 TimeoutStartSec=12h
+# Docker の --memory（24 GB）に加えて、念のため
+MemoryMax=28G

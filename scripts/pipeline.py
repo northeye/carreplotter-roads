@@ -3,8 +3,9 @@
 
 1. planet を最新にする。手元にあれば、前回からの差分（1 日ごとの差分。1 か月で 10 GB ほど）だけを落として当てる。
    なければ（または差分を当てられなければ）まるごと落とす（いくつかのミラーから同時に。md5 を照合する）
-2. 道路だけ抜き出す（motorway〜tertiary とその連絡路。数 GB になる）
-3. Geofabrik の地域の境界で切り出す（境界は index-v1.json に入っている）
+2. 道路だけ抜き出し（motorway〜tertiary とその連絡路。数 GB になる）、点の番号を詰めて振り直す
+   （osmium extract は番号の範囲に比例した表を地域ごとに持つので、そのままだと 1 地域 1 GB 以上要る）
+3. Geofabrik の地域の境界（index-v1.json に入っている）で、何本か同時に切り出す
 4. 地域ごとに変換し、R2 の <version>/<id>.crr.gz に置く
 5. 変換できた地域だけ manifest.json を新しいファイルに向ける（できなかった地域は前回のまま）
 
@@ -42,7 +43,8 @@ REPLICATION_URLS = [
     "https://ftp5.gwdg.de/pub/misc/openstreetmap/planet.openstreetmap.org/replication/day/",
 ]
 INDEX_URL = "https://download.geofabrik.de/index-v1.json"
-EXTRACT_BATCH = 20
+EXTRACT_JOBS = 6  # 同時に動かす osmium extract の数
+EXTRACT_BATCH = 20  # 1 本の osmium extract に渡す地域の数
 
 
 def log(message):
@@ -122,25 +124,33 @@ def osm_timestamp(path):
 
 
 def extract(roads, selected, geometries, run_dir):
-    """地域の境界ごとに切り出す（osmium extract に何地域かずつまとめて渡す）。"""
+    """地域の境界ごとに切り出す（何地域かずつまとめた osmium extract を何本か同時に動かす）。"""
     polygons = os.path.join(run_dir, "polygons")
     extracts = os.path.join(run_dir, "extracts")
     os.makedirs(polygons, exist_ok=True)
     os.makedirs(extracts, exist_ok=True)
+    configs = []
     for start in range(0, len(selected), EXTRACT_BATCH):
-        batch = selected[start:start + EXTRACT_BATCH]
         items = []
-        for region in batch:
+        for region in selected[start:start + EXTRACT_BATCH]:
             polygon = os.path.join(polygons, region["id"] + ".geojson")
+            geometry = geometries[region["id"]]
             with open(polygon, "w") as f:
-                json.dump({"type": "Feature", "properties": {}, "geometry": geometries[region["id"]]}, f)
+                json.dump({"type": "Feature", "properties": {}, "geometry": geometry}, f)
             items.append({"output": region["id"] + ".osm.pbf",
                           "polygon": {"file_name": polygon, "file_type": "geojson"}})
-        config = os.path.join(run_dir, "extract.json")
+        config = os.path.join(run_dir, f"extract-{len(configs)}.json")
         with open(config, "w") as f:
             json.dump({"directory": extracts, "extracts": items}, f)
-        log(f"extract {start + 1}-{start + len(batch)} of {len(selected)}")
+        configs.append(config)
+    log(f"extract {len(selected)} regions in {len(configs)} batches")
+
+    def one(config):
         run("osmium", "extract", "--overwrite", "-c", config, roads)
+        log(f"extracted {os.path.basename(config)}")
+
+    with concurrent.futures.ThreadPoolExecutor(EXTRACT_JOBS) as pool:
+        list(pool.map(one, configs))
     return extracts
 
 
@@ -232,7 +242,11 @@ def main():
     roads = os.path.join(work, "planet", "roads.osm.pbf")
     if fresh or not os.path.exists(roads):
         log("filtering roads")
-        run("osmium", "tags-filter", "--overwrite", planet, HIGHWAYS, "-o", roads)
+        filtered = os.path.join(work, "planet", "roads-filtered.osm.pbf")
+        run("osmium", "tags-filter", "--overwrite", planet, HIGHWAYS, "-o", filtered)
+        log("renumbering")
+        run("osmium", "renumber", "--overwrite", filtered, "-o", roads)
+        os.remove(filtered)
     log(f"planet timestamp={timestamp} roads={os.path.getsize(roads) // 1_000_000}MB")
 
     run_dir = os.path.join(work, "runs", version)
