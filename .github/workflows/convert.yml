@@ -51,6 +51,17 @@ jobs:
         with:
           name: converter
           path: converter
+      # 要るのはおおよそ元データの 1.5 倍（元データ＋道路だけ抜き出したもの）。足りないときだけ、使わない
+      # 入りっぱなしの道具（.NET・Android SDK・Haskell・CodeQL、合わせて 20 GB 以上）を消して空ける
+      - name: Make room if needed
+        run: |
+          size=$(curl -fsSLI "$URL" | awk 'tolower($1)=="content-length:" {n=$2} END {print n+0}')
+          free=$(df --output=avail -B1 "$GITHUB_WORKSPACE" | tail -1)
+          echo "download=$((size / 1000000))MB free=$((free / 1000000))MB"
+          if [ "$free" -lt $((size * 2)) ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+            df -h "$GITHUB_WORKSPACE"
+          fi
       - name: Download
         run: |
           curl -fsSL --retry 3 -o "$ID.osm.pbf" "$URL"
