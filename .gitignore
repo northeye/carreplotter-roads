@@ -1,0 +1,7 @@
+.gradle/
+build/
+.kotlin/
+/work/
+*.pbf
+*.crr
+*.crr.gz
