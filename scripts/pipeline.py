@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """全世界のデータ（planet）から地域ごとの .crr.gz を作り、Cloudflare R2 に置く（Docker の中で動かす）。
 
-1. planet を 1 本落とす（前回と同じなら落とさない。md5 を照合する）
+1. planet を落とす（いくつかのミラーから同時に。前回と同じなら落とさない。md5 を照合する）
 2. 道路だけ抜き出す（motorway〜tertiary とその連絡路。数 GB になる）
 3. Geofabrik の地域の境界で切り出す（境界は index-v1.json に入っている）
 4. 地域ごとに変換し、R2 の <version>/<id>.crr.gz に置く
@@ -33,6 +33,7 @@ HIGHWAYS = "w/highway=" + ",".join(
 PLANET_URLS = [
     "https://ftpmirror.your.org/pub/openstreetmap/pbf/planet-latest.osm.pbf",
     "https://ftp5.gwdg.de/pub/misc/openstreetmap/planet.openstreetmap.org/pbf/planet-latest.osm.pbf",
+    "https://ftp.fau.de/osm-planet/pbf/planet-latest.osm.pbf",
 ]
 INDEX_URL = "https://download.geofabrik.de/index-v1.json"
 EXTRACT_BATCH = 20
@@ -52,35 +53,44 @@ def fetch_text(url):
 
 
 def download_planet(planet_dir, urls):
-    """planet を落とす。手元のものが最新（md5 が同じ）なら落とさない。"""
+    """planet を落とす。同じ md5 のミラーを全部使い、区間ごとに分けて同時に取る（1 か所あたり 2 本まで）。
+    手元のものが最新（md5 が同じ）なら落とさない。"""
     os.makedirs(planet_dir, exist_ok=True)
     path = os.path.join(planet_dir, "planet.osm.pbf")
     done = path + ".md5"
-    last_error = None
+    sums = {}
     for url in urls:
         try:
-            md5 = fetch_text(url + ".md5").split()[0]
-            if os.path.exists(path) and os.path.exists(done) and open(done).read().strip() == md5:
-                log(f"planet is up to date ({md5})")
-                return path, False
-            log(f"downloading {url}")
-            part = path + ".part"
-            run("curl", "-fL", "--retry", "5", "--retry-delay", "30", "-C", "-", "-sS", "-o", part,
-                url)
-            got = run("md5sum", part, capture_output=True, text=True).stdout.split()[0]
-            if got != md5:
-                os.remove(part)  # 落としているあいだに新しい週のものに替わったときなど
-                raise RuntimeError(f"md5 mismatch {got} != {md5}")
-            os.replace(part, path)
-            with open(done, "w") as f:
-                f.write(md5)
-            return path, True
-        except Exception as e:  # 次のミラーで試す（途中のファイルは別の週のものかもしれないので捨てる）
-            last_error = e
-            if os.path.exists(path + ".part"):
-                os.remove(path + ".part")
-            log(f"download failed: {url}: {e}")
-    raise RuntimeError(f"planet download failed: {last_error}")
+            sums[url] = fetch_text(url + ".md5").split()[0]
+        except Exception as e:
+            log(f"no md5 from {url}: {e}")
+    if not sums:
+        raise RuntimeError("no mirror answered")
+    # 先頭のミラーの週に揃える（週の替わり目にミラーごとに中身が違うことがある）
+    md5 = next(iter(sums.values()))
+    mirrors = [u for u, m in sums.items() if m == md5]
+    if os.path.exists(path) and os.path.exists(done) and open(done).read().strip() == md5:
+        log(f"planet is up to date ({md5})")
+        return path, False
+    log(f"downloading from {len(mirrors)} mirrors: {' '.join(mirrors)}")
+    part = path + ".part"
+    try:
+        run("aria2c", "--quiet", "--continue=true", "--file-allocation=none", "--max-tries=10", "--retry-wait=30",
+            "--max-connection-per-server=2", f"--split={2 * len(mirrors)}", "--min-split-size=64M",
+            "--uri-selector=adaptive", "--auto-file-renaming=false", "--allow-overwrite=true",
+            "-d", planet_dir, "-o", os.path.basename(part), *mirrors)
+        got = run("md5sum", part, capture_output=True, text=True).stdout.split()[0]
+        if got != md5:
+            raise RuntimeError(f"md5 mismatch {got} != {md5}")
+    except Exception:
+        for f in (part, part + ".aria2"):
+            if os.path.exists(f):
+                os.remove(f)
+        raise
+    os.replace(part, path)
+    with open(done, "w") as f:
+        f.write(md5)
+    return path, True
 
 
 def osm_timestamp(path):
