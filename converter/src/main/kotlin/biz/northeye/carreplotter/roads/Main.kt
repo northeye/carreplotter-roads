@@ -9,6 +9,7 @@ import kotlin.system.measureTimeMillis
  * 使い方：
  * - convert <入力 .osm.pbf> <地域の名前> <出力 .crr> [作業フォルダー]：.crr と .crr.gz を作る
  * - route <.crr> <緯度> <経度> <緯度> <経度>：2 点の間の道順の長さ（試し）
+ * - meta <.crr>：配布の一覧（manifest.json）に載せる中身を JSON で出す
  */
 fun main(args: Array<String>) {
     when (args.firstOrNull()) {
@@ -30,11 +31,26 @@ fun main(args: Array<String>) {
             val length = GapRouter(edges).route(a, b, c, d)
             println("edges=${edges.size} straight=${"%.0f".format(distanceMeters(a, b, c, d))}m route=${length?.let { "%.0f".format(it) } ?: "-"}m")
         }
+        "meta" -> {
+            if (args.size < 2) usage()
+            println(metaJson(RoadFileReader(File(args[1]).readBytes())))
+        }
         else -> usage()
     }
 }
 
+/** 地域の名前・データの日時・辺の数と、データのあるマスの範囲（度、南・西・北・東）。 */
+internal fun metaJson(reader: RoadFileReader): String {
+    fun deg(micro: Long) = "%.2f".format(java.util.Locale.ROOT, micro / 1e6)
+    val cell = reader.cell.toLong()
+    val south = reader.originRow * cell
+    val west = reader.originCol * cell
+    val bbox = listOf(south, west, south + reader.rows * cell, west + reader.cols * cell).joinToString(",") { deg(it) }
+    return """{"region":"${reader.region}","formatVersion":${reader.version},"osmTimestamp":${reader.osmTimestamp},""" +
+        """"edges":${reader.edgeCount},"bbox":[$bbox]}"""
+}
+
 private fun usage(): Nothing {
-    System.err.println("usage: convert <input.osm.pbf> <region> <output.crr> [workdir] | route <file.crr> <lat> <lon> <lat> <lon>")
+    System.err.println("usage: convert <input.osm.pbf> <region> <output.crr> [workdir] | route <file.crr> <lat> <lon> <lat> <lon> | meta <file.crr>")
     exitProcess(2)
 }

@@ -20,6 +20,22 @@ converter/build/install/converter/bin/converter convert japan-latest.osm.pbf jap
 converter/build/install/converter/bin/converter route japan.crr 35.76138 139.90261 35.69637 139.93815
 ```
 
+## Publishing
+
+[`monthly.yml`](.github/workflows/monthly.yml) runs on the 3rd of every month (and by hand). It converts each
+country from Geofabrik (US: each state; mainland China, South Korea and Antarctica are skipped), one job per
+region, continent by continent, at most 4 downloads at a time. The files go to Cloudflare R2:
+
+```
+manifest.json                 # list of regions: id, name, file, bytes, sha256, osmTimestamp, bbox
+v2026-12-03/japan.crr.gz      # one folder per run; files never change once uploaded
+```
+
+If a region fails, `manifest.json` keeps pointing at its previous file. Until the R2 settings exist (or with
+`dry_run`), the workflow builds everything but uploads nothing; the manifest is kept as a run artifact.
+
+Settings: repository variable `R2_BUCKET`, secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+
 ## License
 
 - Code: MIT (see [LICENSE](LICENSE)).

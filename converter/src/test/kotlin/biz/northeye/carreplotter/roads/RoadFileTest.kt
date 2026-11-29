@@ -83,4 +83,15 @@ class RoadFileTest {
         // 道から遠い点は探さない
         assertNull(router.route(35_050_000, 139_002_000, 35_000_000, 139_018_000))
     }
+
+    @Test
+    fun 一覧に載せる中身はデータのあるマスの範囲を持つ() {
+        val reader = build {
+            addEdge(0 or Format.FLAG_FORWARD, 0, 1, intArrayOf(35_240_000, 35_260_000), intArrayOf(139_700_000, 139_800_000), 0, 1)
+        }
+        assertEquals(
+            """{"region":"test","formatVersion":1,"osmTimestamp":1700000000000,"edges":1,"bbox":[35.00,139.50,35.50,140.00]}""",
+            metaJson(reader),
+        )
+    }
 }
