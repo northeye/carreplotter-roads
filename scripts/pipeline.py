@@ -199,6 +199,8 @@ def rclone_env():
         "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY": os.environ["R2_SECRET_ACCESS_KEY"],
         "RCLONE_CONFIG_R2_ENDPOINT": f"https://{account}.r2.cloudflarestorage.com",
         "RCLONE_CONFIG_R2_NO_CHECK_BUCKET": "true",
+        # 上げたあとの確かめ（HEAD ?versionId=）に R2 が 501 を返すので省く。中身は Content-MD5 で確かめられる
+        "RCLONE_CONFIG_R2_NO_HEAD": "true",
     })
     return env
 
@@ -288,7 +290,8 @@ def main():
             "--header-upload", "Cache-Control: public, max-age=31536000, immutable",
             out, f"r2:{bucket}/{version}", env=env)
         current = subprocess.run(["rclone", "cat", f"r2:{bucket}/manifest.json"], env=env, capture_output=True)
-        if current.returncode == 0:
+        # まだない場合も rclone cat は空のまま成功で返る
+        if current.returncode == 0 and current.stdout.strip():
             with open(previous, "wb") as f:
                 f.write(current.stdout)
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
