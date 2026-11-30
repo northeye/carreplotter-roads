@@ -25,11 +25,14 @@ converter/build/install/converter/bin/converter route japan.crr 35.76138 139.902
 Once a month, a Linux machine runs the [Docker image](Dockerfile) from a systemd timer
 ([`deploy/`](deploy)). The image ([`scripts/pipeline.py`](scripts/pipeline.py)):
 
-1. downloads the OSM planet from a mirror (skipped when unchanged; checked against its md5),
+1. updates the OSM planet with the daily diffs (or downloads it from mirrors the first time; checked against its md5),
 2. keeps only the major roads,
 3. cuts it into regions using the region boundaries from [Geofabrik's index](https://download.geofabrik.de/index-v1.json):
    one region per country, one per state in the US; mainland China, South Korea and Antarctica are skipped,
-4. converts each region and uploads it to Cloudflare R2, then updates `manifest.json`.
+4. converts each region and uploads it to Cloudflare R2, then updates `manifest.json`,
+5. deletes old versions from R2: a version is kept while `manifest.json` points to it, and the two newest versions
+   are always kept (the app keeps the files it downloaded, so older versions are not needed). Only the three newest
+   `runs/` are kept in the work folder.
 
 ```
 manifest.json                 # list of regions: id, name, countries (ISO 3166-1), file, bytes, sha256, osmTimestamp, bbox

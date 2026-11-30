@@ -20,4 +20,6 @@ jobs:
       - name: Test the converter
         run: ./gradlew --no-daemon :converter:test
       - name: Check the scripts
-        run: python3 -m py_compile scripts/*.py
+        run: |
+          python3 -m py_compile scripts/*.py
+          python3 -m unittest discover -s scripts -p 'test_*.py'

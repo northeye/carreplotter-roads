@@ -27,6 +27,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import manifest  # noqa: E402
+import prune  # noqa: E402
 import regions as regions_mod  # noqa: E402
 
 HIGHWAYS = "w/highway=" + ",".join(
@@ -206,6 +207,25 @@ def rclone_env():
     return env
 
 
+def prune_r2(bucket, merged, env):
+    """R2 の古い版を消す（目録が参照している版・新しい 2 つは残す。prune.py）。失敗しても走行のデータは出せているので止めない。"""
+    listing = subprocess.run(["rclone", "lsf", "--dirs-only", f"r2:{bucket}"], env=env, capture_output=True, text=True)
+    if listing.returncode != 0:
+        log(f"could not list versions: {listing.stderr.strip()}")
+        return
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    for version in prune.prunable(listing.stdout.split(), prune.referenced_versions(merged), today):
+        result = subprocess.run(["rclone", "purge", f"r2:{bucket}/{version}"], env=env, capture_output=True, text=True)
+        log(f"deleted {version}" if result.returncode == 0 else f"could not delete {version}: {result.stderr.strip()}")
+
+
+def prune_runs(runs_dir):
+    """手元の runs/ は新しい 3 回分だけ残す（1 回で約 0.9 GB）。"""
+    for name in prune.old_runs(os.listdir(runs_dir)):
+        shutil.rmtree(os.path.join(runs_dir, name), ignore_errors=True)
+        log(f"removed runs/{name}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
@@ -305,7 +325,9 @@ def main():
     if not dry_run:
         run("rclone", "copyto", "--header-upload", "Cache-Control: public, max-age=3600",
             manifest_path, f"r2:{bucket}/manifest.json", env=env)
+        prune_r2(bucket, merged, env)
     shutil.rmtree(os.path.join(run_dir, "work"), ignore_errors=True)
+    prune_runs(os.path.join(work, "runs"))
     total = sum(m["bytes"] for m in metas)
     log(f"done: {len(metas)} ok, {len(failed)} failed, {total // 1_000_000}MB" + (f" failed={failed}" if failed else ""))
     return 1 if failed else 0
