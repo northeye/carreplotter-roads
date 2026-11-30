@@ -286,7 +286,8 @@ def main():
     if not dry_run:
         env = rclone_env()
         log("uploading")
-        run("rclone", "copy", "--transfers", "8", "--include", "*.crr.gz",
+        # 同じ日に流し直したとき、中身が同じなら触らない（日時だけ書き換えると Cache-Control が消える）
+        run("rclone", "copy", "--transfers", "8", "--no-update-modtime", "--include", "*.crr.gz",
             "--header-upload", "Cache-Control: public, max-age=31536000, immutable",
             out, f"r2:{bucket}/{version}", env=env)
         current = subprocess.run(["rclone", "cat", f"r2:{bucket}/manifest.json"], env=env, capture_output=True)
