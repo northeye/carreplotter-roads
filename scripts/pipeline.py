@@ -170,6 +170,7 @@ def convert(region, extracts, run_dir, version, timestamp):
     meta.update({
         "id": rid,
         "name": region["name"],
+        "countries": region["countries"],
         "file": f"{version}/{rid}.crr.gz",
         "bytes": os.path.getsize(gz),
         "sha256": sha256(gz),

@@ -4,7 +4,7 @@
 - 単位は国。米国だけは州（と自治領）ごとにする（国全体だと大きすぎるため）
 - 対象外：中国・韓国（市場外）、南極
 - 使い方：regions.py <index-v1.json> [地域の id をカンマ区切り（試しに絞るとき）]
-  出力：{"africa": [{"id","name","url"}...], ...}
+  出力：{"africa": [{"id","name","url","countries"}...], ...}（countries は ISO 3166-1 の国の符号。米国の州は ["US"]）
 """
 import json
 import sys
@@ -50,6 +50,8 @@ def select(index, only=None):
             "id": p["id"].replace("/", "-"),
             "name": p["name"],
             "url": p["urls"]["pbf"],
+            # アプリが端末の国の地域を先に出し、国の名前を端末の言葉で出すのに使う
+            "countries": codes or ["US"],
         })
     for regions in groups.values():
         regions.sort(key=lambda r: r["id"])

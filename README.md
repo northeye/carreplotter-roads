@@ -32,7 +32,7 @@ Once a month, a Linux machine runs the [Docker image](Dockerfile) from a systemd
 4. converts each region and uploads it to Cloudflare R2, then updates `manifest.json`.
 
 ```
-manifest.json                 # list of regions: id, name, file, bytes, sha256, osmTimestamp, bbox
+manifest.json                 # list of regions: id, name, countries (ISO 3166-1), file, bytes, sha256, osmTimestamp, bbox
 v2026-12-03/japan.crr.gz      # one folder per run; files never change once uploaded
 ```
 
